@@ -61,3 +61,10 @@ def test_exif_yonu_uygulanir():
     buf = io.BytesIO()
     rotated.save(buf, "JPEG", exif=exif.tobytes())
     assert post(buf.getvalue()).json()["count"] == 2
+
+
+def test_sinirin_ustunde_ama_pillow_alarmi_altinda_resim_400():
+    # 9000x9000 = 81 MP: Pillow'un kendi sınırının (89 MP) altında, bizim 60 MP sınırımızın üstünde.
+    buf = io.BytesIO()
+    Image.new("1", (9000, 9000)).save(buf, "PNG")
+    assert post(buf.getvalue(), "buyuk.png").status_code == 400

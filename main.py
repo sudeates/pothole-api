@@ -1,7 +1,7 @@
 import io
 import logging
+import threading
 import time
-import warnings
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -11,12 +11,15 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("pothole-api")
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # bayt
+MAX_PIXELS = 60_000_000  # 60 MP; telefon fotoğrafları rahat sığar
 MODEL_PATH = r"C:\Staj projeleri\pothole_detection\runs\reviewed-v1-baseline_20260915_223719_077806\weights\best.pt"
 
 app = FastAPI(title="Pothole API")
 
 # Model uygulama açılırken bir kere yüklenir; her istekte yeniden yüklenmez.
 model = YOLO(MODEL_PATH)
+# Aynı model nesnesi thread'ler arasında güvenli değil; çağrıları sıraya sokar.
+model_lock = threading.Lock()
 
 
 def reject(status_code, detail, filename):
@@ -39,20 +42,21 @@ def detect(file: UploadFile = File(...)):
         reject(413, "Dosya 10 MB'den büyük", file.filename)
 
     try:
-        # Aşırı piksel boyutu uyarısı da hata sayılsın
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            img = Image.open(io.BytesIO(data))
-            img.load()  # Image.open tembeldir; bozuk resim burada yakalanır
+        img = Image.open(io.BytesIO(data))
+        # Boyut başlıktan okunur; pikseller belleğe alınmadan önce kontrol edilir.
+        if img.width * img.height > MAX_PIXELS:
+            reject(400, "Resmin piksel boyutu çok büyük", file.filename)
+        img.load()  # Image.open tembeldir; bozuk resim burada yakalanır
     except UnidentifiedImageError:
         reject(400, "Dosya bir resim değil", file.filename)
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+    except Image.DecompressionBombError:
         reject(400, "Resmin piksel boyutu çok büyük", file.filename)
     except OSError:
         reject(400, "Resim bozuk veya eksik", file.filename)
     img = ImageOps.exif_transpose(img).convert("RGB")
 
-    results = model(img, conf=0.25)
+    with model_lock:
+        results = model(img, conf=0.25)
     boxes = results[0].boxes
 
     detections = []
