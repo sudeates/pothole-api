@@ -1,9 +1,16 @@
 import io
+import logging
+import time
+import warnings
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from ultralytics import YOLO
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("pothole-api")
+
+MAX_FILE_SIZE = 10 * 1024 * 1024  # bayt
 MODEL_PATH = r"C:\Staj projeleri\pothole_detection\runs\reviewed-v1-baseline_20260915_223719_077806\weights\best.pt"
 
 app = FastAPI(title="Pothole API")
@@ -12,18 +19,38 @@ app = FastAPI(title="Pothole API")
 model = YOLO(MODEL_PATH)
 
 
+def reject(status_code, detail, filename):
+    logger.warning("%s reddedildi (%d): %s", filename, status_code, detail)
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
 
+# async yerine def: FastAPI def endpoint'ini thread havuzunda çalıştırır,
+# böylece model çalışırken sunucu diğer isteklere cevap verebilir.
 @app.post("/detect")
-async def detect(file: UploadFile = File(...)):
-    data = await file.read()
+def detect(file: UploadFile = File(...)):
+    start = time.perf_counter()
+    data = file.file.read(MAX_FILE_SIZE + 1)
+    if len(data) > MAX_FILE_SIZE:
+        reject(413, "Dosya 10 MB'den büyük", file.filename)
+
     try:
-        img = Image.open(io.BytesIO(data)).convert("RGB")
+        # Aşırı piksel boyutu uyarısı da hata sayılsın
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            img = Image.open(io.BytesIO(data))
+            img.load()  # Image.open tembeldir; bozuk resim burada yakalanır
     except UnidentifiedImageError:
-        raise HTTPException(status_code=400, detail="Dosya bir resim değil")
+        reject(400, "Dosya bir resim değil", file.filename)
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+        reject(400, "Resmin piksel boyutu çok büyük", file.filename)
+    except OSError:
+        reject(400, "Resim bozuk veya eksik", file.filename)
+    img = ImageOps.exif_transpose(img).convert("RGB")
 
     results = model(img, conf=0.25)
     boxes = results[0].boxes
@@ -37,4 +64,9 @@ async def detect(file: UploadFile = File(...)):
             "class": model.names[int(box.cls[0])],
         })
 
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    logger.info(
+        "%s | %d bayt | %dx%d | %d çukur | %.0f ms",
+        file.filename, len(data), img.width, img.height, len(detections), elapsed_ms,
+    )
     return {"count": len(detections), "detections": detections}
