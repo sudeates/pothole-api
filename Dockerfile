@@ -1,0 +1,33 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    # Ultralytics eksik paket görünce çalışma anında pip install yapmasın.
+    YOLO_AUTOINSTALL=False \
+    # Ultralytics ayar dosyasını yazabileceği bir yere koysun (kullanıcı root değil).
+    YOLO_CONFIG_DIR=/tmp/Ultralytics \
+    MODEL_PATH=/app/models/best.pt
+
+WORKDIR /app
+
+# torch'un CPU sürümü: CUDA sürümü imajı birkaç GB büyütür, sunucuda GPU yok.
+RUN pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
+
+COPY requirements.txt .
+# opencv-python ekran kütüphaneleri (libGL) ister; sunucuda headless sürümü yeterli.
+RUN pip install -r requirements.txt \
+    && pip uninstall -y opencv-python \
+    && pip install opencv-python-headless==5.0.0.93
+
+COPY main.py .
+COPY models/best.pt models/best.pt
+
+RUN useradd --create-home --uid 1000 app
+USER app
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
