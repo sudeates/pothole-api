@@ -1,0 +1,7 @@
+# Çalışma zamanı bağımlılıkları; sürümler yerelde test edilen venv'den (pothole_detection/venv).
+# torch/torchvision burada yok: Docker'da CPU wheel'i ayrıca kurulur, yerelde CUDA sürümü kullanılıyor.
+fastapi==0.142.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+pillow==12.3.0
+ultralytics==8.4.153

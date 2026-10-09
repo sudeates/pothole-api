@@ -1,5 +1,6 @@
 import io
 import logging
+import os
 import threading
 import time
 
@@ -12,7 +13,11 @@ logger = logging.getLogger("pothole-api")
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # bayt
 MAX_PIXELS = 60_000_000  # 60 MP; telefon fotoğrafları rahat sığar
-MODEL_PATH = r"C:\Staj projeleri\pothole_detection\runs\reviewed-v1-baseline_20260915_223719_077806\weights\best.pt"
+# Docker'da env'den gelir; yerelde ayarlanmamışsa eğitim reposundaki baseline kullanılır.
+MODEL_PATH = os.environ.get(
+    "MODEL_PATH",
+    r"C:\Staj projeleri\pothole_detection\runs\reviewed-v1-baseline_20260915_223719_077806\weights\best.pt",
+)
 
 app = FastAPI(title="Pothole API")
 
