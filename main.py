@@ -13,6 +13,13 @@ logger = logging.getLogger("pothole-api")
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # bayt
 MAX_PIXELS = 60_000_000  # 60 MP; telefon fotoğrafları rahat sığar
+# Model 640 pikselde eğitildi ve girdiyi zaten 640'a küçültüyor; daha büyüğünü bellekte tutmak boşa.
+# 2 kat pay, küçültme kalitesi için.
+MAX_SIDE = 2 * 640
+# Aynı anda en fazla bu kadar resim açılır. JPEG küçük açılıyor ama PNG/WebP tam boyutta açılmak
+# zorunda; 59 MP bir PNG ~180 MB tutar, bu sınır olmadan eşzamanlı istekler konteyneri öldürür.
+decode_slots = threading.BoundedSemaphore(2)
+EXIF_ORIENTATION = 0x0112
 # Docker'da env'den gelir; yerelde ayarlanmamışsa eğitim reposundaki baseline kullanılır.
 MODEL_PATH = os.environ.get(
     "MODEL_PATH",
@@ -46,36 +53,51 @@ def detect(file: UploadFile = File(...)):
     if len(data) > MAX_FILE_SIZE:
         reject(413, "Dosya 10 MB'den büyük", file.filename)
 
-    try:
-        img = Image.open(io.BytesIO(data))
-        # Boyut başlıktan okunur; pikseller belleğe alınmadan önce kontrol edilir.
-        if img.width * img.height > MAX_PIXELS:
+    with decode_slots:
+        try:
+            img = Image.open(io.BytesIO(data))
+            # Boyut başlıktan okunur; pikseller belleğe alınmadan önce kontrol edilir.
+            if img.width * img.height > MAX_PIXELS:
+                reject(400, "Resmin piksel boyutu çok büyük", file.filename)
+            # Kutular kullanıcının gördüğü (EXIF'e göre döndürülmüş) resmin koordinatlarında dönmeli.
+            if img.getexif().get(EXIF_ORIENTATION, 1) in (5, 6, 7, 8):  # 90/270 derece: en-boy yer değiştirir
+                orig_w, orig_h = img.height, img.width
+            else:
+                orig_w, orig_h = img.width, img.height
+            # JPEG'i doğrudan 1/2, 1/4 veya 1/8 boyutta açar; diğer formatlarda etkisizdir.
+            img.draft("RGB", (MAX_SIDE, MAX_SIDE))
+            img.load()  # Image.open tembeldir; bozuk resim burada yakalanır
+        except UnidentifiedImageError:
+            reject(400, "Dosya bir resim değil", file.filename)
+        except Image.DecompressionBombError:
             reject(400, "Resmin piksel boyutu çok büyük", file.filename)
-        img.load()  # Image.open tembeldir; bozuk resim burada yakalanır
-    except UnidentifiedImageError:
-        reject(400, "Dosya bir resim değil", file.filename)
-    except Image.DecompressionBombError:
-        reject(400, "Resmin piksel boyutu çok büyük", file.filename)
-    except OSError:
-        reject(400, "Resim bozuk veya eksik", file.filename)
-    img = ImageOps.exif_transpose(img).convert("RGB")
+        except OSError:
+            reject(400, "Resim bozuk veya eksik", file.filename)
+        # Paletli/siyah-beyaz resimler küçültülürken en yakın komşuya düşer; önce renkliye çevir.
+        if img.mode in ("P", "1"):
+            img = img.convert("RGB")
+        # Önce küçült: döndürme ve renk çevirme tam boyutlu resmin kopyalarını üretir.
+        img.thumbnail((MAX_SIDE, MAX_SIDE))  # en-boy oranını korur, küçükse dokunmaz
+        img = ImageOps.exif_transpose(img).convert("RGB")
 
     with model_lock:
         results = model(img, conf=0.25)
     boxes = results[0].boxes
 
+    # Model küçültülmüş resmi gördü; kutuları orijinal ölçeğe geri taşı.
+    sx, sy = orig_w / img.width, orig_h / img.height
     detections = []
     for box in boxes:
         x1, y1, x2, y2 = box.xyxy[0].tolist()
         detections.append({
-            "box": [round(x1), round(y1), round(x2), round(y2)],
+            "box": [round(x1 * sx), round(y1 * sy), round(x2 * sx), round(y2 * sy)],
             "confidence": round(float(box.conf[0]), 3),
             "class": model.names[int(box.cls[0])],
         })
 
     elapsed_ms = (time.perf_counter() - start) * 1000
     logger.info(
-        "%s | %d bayt | %dx%d | %d çukur | %.0f ms",
-        file.filename, len(data), img.width, img.height, len(detections), elapsed_ms,
+        "%s | %d bayt | %dx%d (model %dx%d) | %d çukur | %.0f ms",
+        file.filename, len(data), orig_w, orig_h, img.width, img.height, len(detections), elapsed_ms,
     )
     return {"count": len(detections), "detections": detections}

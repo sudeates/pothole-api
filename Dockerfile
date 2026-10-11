@@ -7,7 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     YOLO_AUTOINSTALL=False \
     # Ultralytics ayar dosyasını yazabileceği bir yere koysun (kullanıcı root değil).
     YOLO_CONFIG_DIR=/tmp/Ultralytics \
-    MODEL_PATH=/app/models/best.pt
+    MODEL_PATH=/app/models/best.pt \
+    # glibc her thread'e ayrı bellek havuzu açıp boşalanı geri vermiyor; 8 eşzamanlı büyük
+    # resimde tepe bellek 1,9 GB'tan 0,9 GB'a indi (ölçüm 2026-10-11).
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 
