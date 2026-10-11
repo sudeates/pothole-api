@@ -5,3 +5,8 @@ __pycache__/
 .claude/
 test_main.py
 requirements-dev.txt
+.env
+.env.*
+*.pem
+*.key
+*.md
