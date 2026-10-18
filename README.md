@@ -45,7 +45,7 @@ Interactive docs are at `http://localhost:8000/docs`.
 | 400 | Not an image, empty, truncated/corrupt, or over 60 megapixels |
 | 413 | File larger than 10 MB |
 
-Error messages in `detail` are currently in Turkish.
+Errors come back as `{"detail": "File is not an image"}`.
 
 ## Run with Docker
 

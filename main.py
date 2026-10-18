@@ -35,7 +35,7 @@ model_lock = threading.Lock()
 
 
 def reject(status_code, detail, filename):
-    logger.warning("%s reddedildi (%d): %s", filename, status_code, detail)
+    logger.warning("%s rejected (%d): %s", filename, status_code, detail)
     raise HTTPException(status_code=status_code, detail=detail)
 
 
@@ -51,14 +51,14 @@ def detect(file: UploadFile = File(...)):
     start = time.perf_counter()
     data = file.file.read(MAX_FILE_SIZE + 1)
     if len(data) > MAX_FILE_SIZE:
-        reject(413, "Dosya 10 MB'den büyük", file.filename)
+        reject(413, "File is larger than 10 MB", file.filename)
 
     with decode_slots:
         try:
             img = Image.open(io.BytesIO(data))
             # Boyut başlıktan okunur; pikseller belleğe alınmadan önce kontrol edilir.
             if img.width * img.height > MAX_PIXELS:
-                reject(400, "Resmin piksel boyutu çok büyük", file.filename)
+                reject(400, "Image has too many pixels (limit 60 MP)", file.filename)
             # Kutular kullanıcının gördüğü (EXIF'e göre döndürülmüş) resmin koordinatlarında dönmeli.
             if img.getexif().get(EXIF_ORIENTATION, 1) in (5, 6, 7, 8):  # 90/270 derece: en-boy yer değiştirir
                 orig_w, orig_h = img.height, img.width
@@ -68,11 +68,11 @@ def detect(file: UploadFile = File(...)):
             img.draft("RGB", (MAX_SIDE, MAX_SIDE))
             img.load()  # Image.open tembeldir; bozuk resim burada yakalanır
         except UnidentifiedImageError:
-            reject(400, "Dosya bir resim değil", file.filename)
+            reject(400, "File is not an image", file.filename)
         except Image.DecompressionBombError:
-            reject(400, "Resmin piksel boyutu çok büyük", file.filename)
+            reject(400, "Image has too many pixels (limit 60 MP)", file.filename)
         except OSError:
-            reject(400, "Resim bozuk veya eksik", file.filename)
+            reject(400, "Image is corrupt or truncated", file.filename)
         # Paletli/siyah-beyaz resimler küçültülürken en yakın komşuya düşer; önce renkliye çevir.
         if img.mode in ("P", "1"):
             img = img.convert("RGB")
@@ -97,7 +97,7 @@ def detect(file: UploadFile = File(...)):
 
     elapsed_ms = (time.perf_counter() - start) * 1000
     logger.info(
-        "%s | %d bayt | %dx%d (model %dx%d) | %d çukur | %.0f ms",
+        "%s | %d bytes | %dx%d (model %dx%d) | %d potholes | %.0f ms",
         file.filename, len(data), orig_w, orig_h, img.width, img.height, len(detections), elapsed_ms,
     )
     return {"count": len(detections), "detections": detections}
