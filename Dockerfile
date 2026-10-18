@@ -23,8 +23,12 @@ RUN pip install -r requirements.txt \
     && pip uninstall -y opencv-python \
     && pip install opencv-python-headless==5.0.0.93
 
+# Model git'te değil, eğitim reposunun GitHub Release'inde; hash tutmazsa build kırılır.
+# main.py'den önce: kod değişince model katmanı cache'ten gelir, yeniden inmez.
+COPY fetch_model.py .
+RUN python fetch_model.py models/best.pt
+
 COPY main.py .
-COPY models/best.pt models/best.pt
 
 RUN useradd --create-home --uid 1000 app
 USER app

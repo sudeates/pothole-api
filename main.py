@@ -20,10 +20,10 @@ MAX_SIDE = 2 * 640
 # zorunda; 59 MP bir PNG ~180 MB tutar, bu sınır olmadan eşzamanlı istekler konteyneri öldürür.
 decode_slots = threading.BoundedSemaphore(2)
 EXIF_ORIENTATION = 0x0112
-# Docker'da env'den gelir; yerelde ayarlanmamışsa eğitim reposundaki baseline kullanılır.
+# Docker'da env'den gelir; yerelde ayarlanmamışsa `python fetch_model.py`'nin indirdiği dosya.
 MODEL_PATH = os.environ.get(
     "MODEL_PATH",
-    r"C:\Staj projeleri\pothole_detection\runs\reviewed-v1-baseline_20260915_223719_077806\weights\best.pt",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "best.pt"),
 )
 
 app = FastAPI(title="Pothole API")

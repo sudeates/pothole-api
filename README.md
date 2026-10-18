@@ -49,13 +49,13 @@ Errors come back as `{"detail": "File is not an image"}`.
 
 ## Run with Docker
 
-The model weights are not committed (`*.pt` is gitignored). Put the trained `best.pt` (~6 MB)
-in `models/` before building:
+The model weights are not in this repo. They are published as a
+[GitHub Release](https://github.com/sudeates/pothole-detection/releases/tag/model-v1.0) of the
+training repo, and `fetch_model.py` downloads them during the build and checks the SHA256
+pinned in the script. If the file does not match, the build fails. To ship a new model, publish
+a new release and change `MODEL_URL` and `MODEL_SHA256`.
 
 ```bash
-mkdir models
-cp /path/to/best.pt models/best.pt
-
 docker build -t pothole-api .
 docker run --rm -p 8000:8000 --memory 2g pothole-api
 ```
@@ -85,7 +85,7 @@ venv\Scripts\activate          # Windows; on Linux/macOS: source venv/bin/activa
 pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-dev.txt
 
-set MODEL_PATH=models\best.pt   # Linux/macOS: export MODEL_PATH=models/best.pt
+python fetch_model.py          # downloads models/best.pt and verifies it
 uvicorn main:app --reload
 ```
 
@@ -138,13 +138,12 @@ Run `bash bench/bellek_testi.sh` (Git Bash or Linux, needs the built `pothole-ap
 after changing image decoding in `main.py` or `MALLOC_ARENA_MAX`. Unit tests do not measure
 memory.
 
-**Known limitation:** the tests read a sample image and the default model path from absolute
-Windows paths in the training repo (`SAMPLE` in `test_main.py`, `MODEL_PATH` default in
-`main.py`). Both need to be changed to run the tests on another machine.
+**Known limitation:** the tests read their sample image from an absolute Windows path in the
+training repo (`SAMPLE` in `test_main.py`). Change it to run the tests on another machine.
 
 ## Roadmap
 
-- [ ] Ship the model weights outside git (GitHub Release or a bucket) so a clean clone builds
+- [x] Ship the model weights outside git (GitHub Release + SHA256 pin) so a clean clone builds
 - [ ] Deploy to Google Cloud Run (`--memory 2Gi`, limited concurrency, auth and rate limiting)
 - [ ] CI with GitHub Actions: tests, `pip-audit`, image build
 - [ ] Damage description for each detected pothole with a vision-language model
@@ -153,6 +152,7 @@ Windows paths in the training repo (`SAMPLE` in `test_main.py`, `MODEL_PATH` def
 
 ```
 main.py               FastAPI app: /health, /detect
+fetch_model.py        downloads and verifies the model weights
 test_main.py          pytest suite
 Dockerfile            CPU inference image
 bench/bellek_testi.sh memory ceiling benchmark

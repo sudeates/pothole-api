@@ -10,3 +10,4 @@ requirements-dev.txt
 *.pem
 *.key
 *.md
+models/
