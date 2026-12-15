@@ -8,6 +8,8 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from ultralytics import YOLO
 
+import describer
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("pothole-api")
 
@@ -44,11 +46,8 @@ def health():
     return {"status": "ok"}
 
 
-# async yerine def: FastAPI def endpoint'ini thread havuzunda çalıştırır,
-# böylece model çalışırken sunucu diğer isteklere cevap verebilir.
-@app.post("/detect")
-def detect(file: UploadFile = File(...)):
-    start = time.perf_counter()
+def read_image(file):
+    """Yüklenen dosyayı doğrular, küçültür. (resim, orijinal genişlik, orijinal yükseklik, bayt) döner."""
     data = file.file.read(MAX_FILE_SIZE + 1)
     if len(data) > MAX_FILE_SIZE:
         reject(413, "File is larger than 10 MB", file.filename)
@@ -79,25 +78,71 @@ def detect(file: UploadFile = File(...)):
         # Önce küçült: döndürme ve renk çevirme tam boyutlu resmin kopyalarını üretir.
         img.thumbnail((MAX_SIDE, MAX_SIDE))  # en-boy oranını korur, küçükse dokunmaz
         img = ImageOps.exif_transpose(img).convert("RGB")
+    return img, orig_w, orig_h, len(data)
 
+
+def run_detection(img):
+    """Kutuları modelin gördüğü (küçültülmüş) resmin koordinatlarında, yuvarlamadan döner."""
     with model_lock:
         results = model(img, conf=0.25)
-    boxes = results[0].boxes
-
-    # Model küçültülmüş resmi gördü; kutuları orijinal ölçeğe geri taşı.
-    sx, sy = orig_w / img.width, orig_h / img.height
     detections = []
-    for box in boxes:
-        x1, y1, x2, y2 = box.xyxy[0].tolist()
+    for box in results[0].boxes:
         detections.append({
-            "box": [round(x1 * sx), round(y1 * sy), round(x2 * sx), round(y2 * sy)],
+            "box": box.xyxy[0].tolist(),
             "confidence": round(float(box.conf[0]), 3),
             "class": model.names[int(box.cls[0])],
         })
+    return detections
+
+
+def to_original_scale(detections, img, orig_w, orig_h):
+    # Model küçültülmüş resmi gördü; kutuları kullanıcının yüklediği resmin ölçeğine taşı.
+    sx, sy = orig_w / img.width, orig_h / img.height
+    return [
+        {**d, "box": [round(d["box"][0] * sx), round(d["box"][1] * sy),
+                      round(d["box"][2] * sx), round(d["box"][3] * sy)]}
+        for d in detections
+    ]
+
+
+# async yerine def: FastAPI def endpoint'ini thread havuzunda çalıştırır,
+# böylece model çalışırken sunucu diğer isteklere cevap verebilir.
+@app.post("/detect")
+def detect(file: UploadFile = File(...)):
+    start = time.perf_counter()
+    img, orig_w, orig_h, size = read_image(file)
+    detections = to_original_scale(run_detection(img), img, orig_w, orig_h)
 
     elapsed_ms = (time.perf_counter() - start) * 1000
     logger.info(
         "%s | %d bytes | %dx%d (model %dx%d) | %d potholes | %.0f ms",
-        file.filename, len(data), orig_w, orig_h, img.width, img.height, len(detections), elapsed_ms,
+        file.filename, size, orig_w, orig_h, img.width, img.height, len(detections), elapsed_ms,
     )
     return {"count": len(detections), "detections": detections}
+
+
+@app.post("/inspect")
+def inspect(file: UploadFile = File(...)):
+    """Tespit + görüntü-dil modeliyle hasar raporu. Rapor üretilemezse kutular yine döner."""
+    start = time.perf_counter()
+    img, orig_w, orig_h, size = read_image(file)
+    model_space = run_detection(img)
+
+    report, report_error = None, None
+    if model_space:
+        try:
+            rounded = [{**d, "box": [round(v) for v in d["box"]]} for d in model_space]
+            report = describer.describe(img, rounded)
+        except describer.DescriberError as e:
+            report_error = str(e)
+            logger.warning("%s | report failed: %s", file.filename, e)
+    # Çukur yoksa dil modeli çağrılmaz: ücretsiz kota boşa harcanmaz.
+
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    logger.info(
+        "%s | inspect | %d potholes | severity %s | %.0f ms",
+        file.filename, len(model_space), report and report["severity"], elapsed_ms,
+    )
+    detections = to_original_scale(model_space, img, orig_w, orig_h)
+    return {"count": len(detections), "detections": detections,
+            "report": report, "report_error": report_error}
