@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pothole Inspector</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e7eaee; --muted: #8b95a3;
+    --accent: #f5b301; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  header { padding: 22px 28px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  header p { color: var(--muted); font-size: 13.5px; }
+  header a { color: var(--muted); margin-left: auto; font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 22px; padding: 22px 28px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-height: 460px; display: grid; place-items: center; position: relative; overflow: hidden; }
+  .drop { text-align: center; padding: 40px; cursor: pointer; width: 100%; height: 100%; display: grid; place-content: center; gap: 10px; border: 2px dashed transparent; border-radius: 12px; transition: border-color .15s; }
+  .drop.over { border-color: var(--accent); }
+  .drop .big { font-size: 17px; }
+  .drop .small { color: var(--muted); font-size: 13px; }
+  .samples { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
+  .wrap { position: relative; display: none; max-width: 100%; }
+  .wrap img { display: block; max-width: 100%; max-height: 72vh; border-radius: 8px; }
+  .wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
+  .stat { display: flex; align-items: baseline; gap: 8px; }
+  .stat b { font-size: 34px; line-height: 1; }
+  .stat span { color: var(--muted); }
+  .sev { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .badge { width: 52px; height: 52px; border-radius: 10px; display: grid; place-items: center; font-size: 26px; font-weight: 700; color: #111; }
+  .sev .lbl { font-weight: 600; }
+  .sev .lbl small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .chip { background: #222833; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
+  .action { border-left: 3px solid var(--accent); padding-left: 10px; color: #cfd5dc; font-size: 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  label.range { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  button { background: var(--accent); color: #111; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .status { display: none; position: absolute; inset: 0; background: rgba(15,18,22,.72); place-content: center; text-align: center; gap: 6px; }
+  .status.on { display: grid; }
+  .spinner { width: 34px; height: 34px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .err { color: var(--bad); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pothole <span>Inspector</span></h1>
+  <p>YOLOv8 finds potholes, a vision-language model writes the damage report.</p>
+  <a href="/docs">API docs</a>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <div class="drop" id="drop">
+      <div class="big">Drop a road photo here</div>
+      <div class="small">or click to choose · JPEG, PNG, WebP · up to 10 MB</div>
+    </div>
+    <div class="wrap" id="wrap">
+      <img id="img" alt="Uploaded road photo">
+      <canvas id="canvas"></canvas>
+    </div>
+    <div class="status" id="status">
+      <div class="spinner"></div>
+      <div id="statusText">Inspecting…</div>
+      <div class="muted" id="statusHint">The free server sleeps when idle; the first request can take about a minute.</div>
+    </div>
+    <input type="file" id="file" accept="image/*" hidden>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>Detections</h2>
+      <div class="stat"><b id="count">–</b><span id="countNote">potholes</span></div>
+      <div style="margin-top:14px">
+        <label class="range"><span>Minimum confidence</span><span id="confVal">0.25</span></label>
+        <input type="range" id="conf" min="0.25" max="0.9" step="0.05" value="0.25">
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Damage report</h2>
+      <div id="reportEmpty" class="muted">Upload a photo to get a report.</div>
+      <div id="report" class="hidden">
+        <div class="sev">
+          <div class="badge" id="badge">–</div>
+          <div class="lbl" id="sevLabel">–<small>severity, 1–5</small></div>
+        </div>
+        <p id="summary"></p>
+        <div class="chips" id="chips"></div>
+        <p class="action" id="action"></p>
+        <p class="muted" style="margin-top:10px" id="model"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <button id="again" class="ghost">Try another photo</button>
+      <p class="muted" style="margin-top:10px">Boxes come from the detector; the report is the language model's own reading of the photo, so the two can disagree.</p>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SEVERITY = {
+  1: ["Cosmetic", "#3fb950"], 2: ["Minor", "#8fd14f"], 3: ["Repair within weeks", "#d29922"],
+  4: ["Repair soon", "#f0883e"], 5: ["Immediate hazard", "#f85149"],
+};
+let result = null;
+
+function pick() { $("file").click(); }
+$("drop").addEventListener("click", pick);
+$("again").addEventListener("click", pick);
+$("file").addEventListener("change", (e) => e.target.files[0] && inspect(e.target.files[0]));
+
+["dragenter", "dragover"].forEach((t) => $("stage").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => $("stage").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("stage").addEventListener("drop", (e) => e.dataTransfer.files[0] && inspect(e.dataTransfer.files[0]));
+
+$("conf").addEventListener("input", () => { $("confVal").textContent = (+$("conf").value).toFixed(2); draw(); });
+window.addEventListener("resize", draw);
+
+async function inspect(file) {
+  result = null;
+  $("img").src = URL.createObjectURL(file);
+  $("drop").classList.add("hidden");
+  $("wrap").style.display = "block";
+  $("status").classList.add("on");
+  $("statusText").className = "";
+  $("statusText").textContent = "Inspecting…";
+  $("statusHint").classList.remove("hidden");
+  const started = Date.now();
+  const tick = setInterval(() => { $("statusText").textContent = `Inspecting… ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  clearCanvas();
+
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const r = await fetch("/inspect", { method: "POST", body });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || `Server returned ${r.status}`);
+    result = data;
+    $("status").classList.remove("on");
+    render();
+  } catch (err) {
+    $("statusText").textContent = err.message;
+    $("statusText").className = "err";
+    $("statusHint").classList.add("hidden");
+  } finally {
+    clearInterval(tick);
+  }
+}
+
+function render() {
+  const rep = result.report;
+  $("reportEmpty").classList.toggle("hidden", !!rep);
+  $("report").classList.toggle("hidden", !rep);
+  if (!rep) {
+    $("reportEmpty").textContent = result.count === 0
+      ? "No potholes detected, so no report was requested."
+      : `Report unavailable (${result.report_error}). Detections are still shown.`;
+  } else {
+    const [label, color] = SEVERITY[rep.severity] || ["Unknown", "#8b95a3"];
+    $("badge").textContent = rep.severity;
+    $("badge").style.background = color;
+    $("sevLabel").innerHTML = `${label}<small>severity ${rep.severity} of 5</small>`;
+    $("summary").textContent = rep.summary;
+    $("chips").replaceChildren(...rep.damage_types.map((t) => Object.assign(document.createElement("span"), { className: "chip", textContent: t })));
+    $("action").textContent = rep.recommended_action;
+    $("model").textContent = `Report by ${rep.model}`;
+  }
+  if ($("img").complete) draw(); else $("img").onload = draw;
+}
+
+function clearCanvas() {
+  const c = $("canvas");
+  c.getContext("2d").clearRect(0, 0, c.width, c.height);
+  $("count").textContent = "–";
+  $("countNote").textContent = "potholes";
+}
+
+function draw() {
+  if (!result) return;
+  const img = $("img"), c = $("canvas"), ctx = c.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  c.width = img.clientWidth * dpr;
+  c.height = img.clientHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, img.clientWidth, img.clientHeight);
+
+  // Kutular yüklenen resmin piksel koordinatında; ekrandaki boyuta ölçekle.
+  const sx = img.clientWidth / img.naturalWidth, sy = img.clientHeight / img.naturalHeight;
+  const min = +$("conf").value;
+  const shown = result.detections.filter((d) => d.confidence >= min);
+
+  ctx.font = "600 12px system-ui, sans-serif";
+  for (const d of shown) {
+    const [x1, y1, x2, y2] = d.box;
+    const x = x1 * sx, y = y1 * sy, w = (x2 - x1) * sx, h = (y2 - y1) * sy;
+    const strong = d.confidence >= 0.5;
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = strong ? "#f5b301" : "rgba(245,179,1,.6)";
+    ctx.setLineDash(strong ? [] : [6, 4]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+    const tag = `${Math.round(d.confidence * 100)}%`;
+    const tw = ctx.measureText(tag).width + 10;
+    const ty = y > 18 ? y - 18 : y;
+    ctx.fillStyle = strong ? "#f5b301" : "rgba(245,179,1,.75)";
+    ctx.fillRect(x - 1.25, ty, tw, 18);
+    ctx.fillStyle = "#111";
+    ctx.fillText(tag, x + 4, ty + 13);
+  }
+  $("count").textContent = shown.length;
+  $("countNote").textContent = shown.length === result.count
+    ? (shown.length === 1 ? "pothole" : "potholes")
+    : `of ${result.count} shown`;
+}
+</script>
+</body>
+</html>

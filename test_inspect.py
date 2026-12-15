@@ -135,3 +135,40 @@ def test_http_hatasinda_anahtar_mesaja_sizmaz(monkeypatch, small_img):
     with pytest.raises(describer.DescriberError) as e:
         describer.describe(small_img, [])
     assert "429" in str(e.value) and "GIZLI" not in str(e.value)
+
+
+def test_arayuz_sayfasi_servis_edilir():
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert 'fetch("/inspect"' in r.text
+
+
+def test_503te_bir_kez_yeniden_dener(monkeypatch, small_img):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(describer, "RETRY_WAIT_S", 0)
+    body = {"summary": "s", "severity": 3, "damage_types": [], "recommended_action": "a"}
+    calls = []
+
+    def flaky(req, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, None)
+        return FakeResp(gemini_payload(body))
+
+    monkeypatch.setattr(describer.urllib.request, "urlopen", flaky)
+    assert describer.describe(small_img, [])["severity"] == 3 and len(calls) == 2
+
+
+def test_429da_yeniden_denemez(monkeypatch, small_img):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(describer, "RETRY_WAIT_S", 0)
+    calls = []
+
+    def quota(req, timeout):
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 429, "quota", {}, None)
+
+    monkeypatch.setattr(describer.urllib.request, "urlopen", quota)
+    with pytest.raises(describer.DescriberError, match="429"):
+        describer.describe(small_img, [])
+    assert len(calls) == 1

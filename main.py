@@ -5,6 +5,7 @@ import threading
 import time
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from ultralytics import YOLO
 
@@ -40,6 +41,15 @@ model_lock = threading.Lock()
 def reject(status_code, detail, filename):
     logger.warning("%s rejected (%d): %s", filename, status_code, detail)
     raise HTTPException(status_code=status_code, detail=detail)
+
+
+INDEX_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html")
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    # Tek sayfalık demo arayüzü: fotoğraf yükler, /inspect'i çağırır, kutuları resmin üstüne çizer.
+    return FileResponse(INDEX_HTML, media_type="text/html")
 
 
 @app.get("/health")

@@ -29,6 +29,7 @@ COPY fetch_model.py .
 RUN python fetch_model.py models/best.pt
 
 COPY main.py describer.py ./
+COPY static/ static/
 
 RUN useradd --create-home --uid 1000 app
 USER app

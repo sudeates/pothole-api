@@ -7,12 +7,15 @@ import base64
 import io
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 TIMEOUT_S = 30
+RETRIES = 1
+RETRY_WAIT_S = 1.5
 
 
 class DescriberError(Exception):
@@ -81,14 +84,20 @@ def describe(img, detections):
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
     )
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            payload = json.load(resp)
-    except urllib.error.HTTPError as e:
-        # 429 = ücretsiz kota doldu; anahtar hata mesajına girmesin diye yalnız kod yazılır.
-        raise DescriberError(f"Gemini returned HTTP {e.code}") from None
-    except (urllib.error.URLError, TimeoutError) as e:
-        raise DescriberError(f"Gemini unreachable: {type(e).__name__}") from None
+    for attempt in range(RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+                payload = json.load(resp)
+            break
+        except urllib.error.HTTPError as e:
+            # 500/503 = Gemini o an meşgul, bir kez daha denemeye değer. 429 (kota) tekrar denenince düzelmez.
+            if e.code in (500, 503) and attempt < RETRIES:
+                time.sleep(RETRY_WAIT_S)
+                continue
+            # Anahtar hata mesajına girmesin diye yalnız kod yazılır.
+            raise DescriberError(f"Gemini returned HTTP {e.code}") from None
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise DescriberError(f"Gemini unreachable: {type(e).__name__}") from None
 
     try:
         text = payload["candidates"][0]["content"]["parts"][0]["text"]
