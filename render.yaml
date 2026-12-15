@@ -14,3 +14,7 @@ services:
         sync: false       # değeri Render panelinde girilir, repoya yazılmaz
       - key: DECODE_SLOTS
         value: "1"        # 512 MB'ta aynı anda tek resim açılır (bellek ölçümü: README)
+      # Ücretsiz katman çekirdeğin küçük bir payını verir; torch tüm çekirdekleri görüp çok thread
+      # açınca thread'ler o payı paylaşmak için yarışır.
+      - key: OMP_NUM_THREADS
+        value: "1"
