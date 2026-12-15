@@ -3,230 +3,287 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pothole Inspector</title>
+<title>Pothole inspection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&family=Overpass+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e7eaee; --muted: #8b95a3;
-    --accent: #f5b301; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
-  header { padding: 22px 28px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-  header h1 { font-size: 20px; letter-spacing: .3px; }
-  header h1 span { color: var(--accent); }
-  header p { color: var(--muted); font-size: 13.5px; }
-  header a { color: var(--muted); margin-left: auto; font-size: 13px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 22px; padding: 22px 28px; max-width: 1400px; margin: 0 auto; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+:root{
+  color-scheme:light dark;
+  --cone:#ff6a13;           /* trafik konisi */
+  --cone-ink:#1a1206;
+  --asphalt:light-dark(#2a2d31,#16181b);
+  --bg:light-dark(#f4f3f0,#1f2226);
+  --paper:light-dark(#ffffff,#2a2e33);
+  --ink:light-dark(#16181b,#eceae5);
+  --soft:light-dark(#5d6168,#a3a7ad);
+  --rule:light-dark(#dcdad4,#3a3f45);
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+button,input{font:inherit}
 
-  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-height: 460px; display: grid; place-items: center; position: relative; overflow: hidden; }
-  .drop { text-align: center; padding: 40px; cursor: pointer; width: 100%; height: 100%; display: grid; place-content: center; gap: 10px; border: 2px dashed transparent; border-radius: 12px; transition: border-color .15s; }
-  .drop.over { border-color: var(--accent); }
-  .drop .big { font-size: 17px; }
-  .drop .small { color: var(--muted); font-size: 13px; }
-  .samples { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
-  .wrap { position: relative; display: none; max-width: 100%; }
-  .wrap img { display: block; max-width: 100%; max-height: 72vh; border-radius: 8px; }
-  .wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Üst bant: koni turuncusu, altında yol şeridi gibi kesik beyaz çizgi */
+header{background:var(--cone);color:var(--cone-ink);position:relative;
+  padding:clamp(22px,3vw,36px) max(5vw,16px) clamp(26px,3.4vw,40px)}
+header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;
+  background:repeating-linear-gradient(90deg,var(--asphalt) 0 46px,#fff 46px 82px)}
+.top{max-width:1240px;margin:0 auto;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+h1{font-weight:900;font-size:clamp(34px,5.2vw,52px);line-height:1.02;letter-spacing:-.5px}
+header p{font-size:17px;max-width:46ch;margin-top:8px;font-weight:600}
+nav{display:flex;gap:18px;font-weight:600;font-size:15px}
+nav a{text-decoration:none;border-bottom:2px solid currentColor;padding-bottom:1px}
 
-  .side { display: flex; flex-direction: column; gap: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
-  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
-  .stat { display: flex; align-items: baseline; gap: 8px; }
-  .stat b { font-size: 34px; line-height: 1; }
-  .stat span { color: var(--muted); }
-  .sev { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-  .badge { width: 52px; height: 52px; border-radius: 10px; display: grid; place-items: center; font-size: 26px; font-weight: 700; color: #111; }
-  .sev .lbl { font-weight: 600; }
-  .sev .lbl small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-  .chip { background: #222833; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
-  .action { border-left: 3px solid var(--accent); padding-left: 10px; color: #cfd5dc; font-size: 14px; }
-  .muted { color: var(--muted); font-size: 13px; }
-  label.range { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  button { background: var(--accent); color: #111; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 14px; }
-  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
-  .status { display: none; position: absolute; inset: 0; background: rgba(15,18,22,.72); place-content: center; text-align: center; gap: 6px; }
-  .status.on { display: grid; }
-  .spinner { width: 34px; height: 34px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 8px; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .err { color: var(--bad); }
-  .hidden { display: none !important; }
+main{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,36px) max(5vw,16px) 48px;
+  display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:clamp(18px,2.4vw,32px);align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+
+/* Fotoğraf alanı: asfalt zemin */
+.stage{background:var(--asphalt);border-radius:6px;position:relative;min-height:360px;
+  display:grid;place-items:center;padding:14px;outline:3px dashed transparent;outline-offset:-10px;transition:outline-color .15s}
+.stage.over{outline-color:var(--cone)}
+.frame{position:relative;display:inline-block;max-width:100%}
+.frame img{display:block;max-width:100%;max-height:68vh;border-radius:2px}
+.frame canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tag{position:absolute;top:14px;left:14px;background:#fff;color:#16181b;font:600 13px/1 Overpass,sans-serif;
+  padding:6px 9px;border-radius:3px}
+.busy{position:absolute;inset:0;display:none;place-content:center;text-align:center;gap:6px;
+  background:rgba(22,24,27,.78);color:#fff;border-radius:6px;padding:20px}
+.busy.on{display:grid}
+.busy b{font-size:22px;font-weight:800}
+.busy span{color:#c9ccd1;font-size:14px;max-width:34ch}
+.cone{width:38px;height:44px;margin:0 auto 10px;background:
+  linear-gradient(#fff 0 0) 50% 38%/60% 14% no-repeat,
+  linear-gradient(#fff 0 0) 50% 66%/80% 14% no-repeat,var(--cone);
+  clip-path:polygon(38% 0,62% 0,100% 88%,100% 100%,0 100%,0 88%);animation:bob 1.1s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){.cone{animation:none}}
+.err b{color:#ffb38a}
+
+.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.btn{background:var(--cone);color:var(--cone-ink);border:0;border-radius:4px;min-height:44px;padding:0 20px;
+  font-weight:800;font-size:16px;cursor:pointer}
+.btn:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.hint{color:var(--soft);font-size:14px}
+
+/* İş emri fişi */
+.ticket{background:var(--paper);border-radius:6px;box-shadow:0 1px 0 var(--rule),0 10px 30px -18px rgba(0,0,0,.45);overflow:hidden}
+.thead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:16px 20px 12px;border-bottom:2px solid var(--ink)}
+.thead h2{font-size:20px;font-weight:900}
+.mono{font-family:"Overpass Mono",ui-monospace,monospace;font-size:13px;color:var(--soft)}
+.sev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:18px 20px}
+.big{font-size:76px;font-weight:900;line-height:.85;color:var(--sevc,var(--ink))}
+.sevname{font-size:20px;font-weight:800;line-height:1.15}
+.scale{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:10px}
+.scale i{height:10px;border-radius:2px;background:var(--rule)}
+.scale i.on{background:var(--sevc)}
+.sect{padding:14px 20px;border-top:1px dashed var(--rule)}
+.sect h3{font-size:14px;font-weight:800;color:var(--soft);margin-bottom:6px}
+.summary{font-size:17px}
+.types{display:flex;flex-wrap:wrap;gap:6px}
+.types span{border:1.5px solid var(--ink);border-radius:3px;padding:2px 8px;font-size:14px;font-weight:600}
+.action{font-weight:700;font-size:17px}
+.foot{padding:12px 20px 16px}
+.none{padding:22px 20px;font-size:17px}
+
+/* Tespit listesi */
+.dets{margin-top:clamp(18px,2.4vw,28px)}
+.dhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.dhead h2{font-size:22px;font-weight:900}
+.dhead h2 em{font-style:normal;color:var(--cone)}
+.range{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft)}
+.range input{accent-color:var(--cone);width:150px;height:44px}
+ol{list-style:none;display:grid;gap:4px}
+li{display:grid;grid-template-columns:30px minmax(0,1fr) 52px;gap:12px;align-items:center;padding:8px 10px;border-radius:4px;cursor:default}
+li:hover,li.hot{background:var(--paper)}
+li.off{opacity:.35}
+li .n{width:26px;height:26px;border-radius:50%;background:var(--cone);color:var(--cone-ink);display:grid;place-items:center;font-weight:800;font-size:13px}
+li .track{height:8px;background:var(--rule);border-radius:4px;overflow:hidden}
+li .track i{display:block;height:100%;background:var(--ink);border-radius:4px}
+li .pct{font-family:"Overpass Mono",monospace;font-size:14px;text-align:right}
+.note{color:var(--soft);font-size:14px;margin-top:12px;max-width:62ch}
+.example{color:var(--soft);font-size:13px;margin-top:6px}
 </style>
 </head>
 <body>
 <header>
-  <h1>Pothole <span>Inspector</span></h1>
-  <p>YOLOv8 finds potholes, a vision-language model writes the damage report.</p>
-  <a href="/docs">API docs</a>
+  <div class="top">
+    <div>
+      <h1>Pothole inspection</h1>
+      <p>Upload a road photo. A YOLOv8 detector marks the potholes, a vision-language model writes the work order.</p>
+    </div>
+    <nav><a href="/docs">API docs</a><a href="https://github.com/sudeates">GitHub</a></nav>
+  </div>
 </header>
 
 <main>
-  <section class="stage" id="stage">
-    <div class="drop" id="drop">
-      <div class="big">Drop a road photo here</div>
-      <div class="small">or click to choose · JPEG, PNG, WebP · up to 10 MB</div>
+  <section>
+    <div class="stage" id="stage">
+      <div class="frame">
+        <img id="img" src="/example.jpg" alt="Road photo with detected potholes">
+        <canvas id="cv"></canvas>
+      </div>
+      <span class="tag" id="tag">Example photo</span>
+      <div class="busy" id="busy">
+        <div class="cone"></div>
+        <b id="busyTitle">Inspecting</b>
+        <span id="busyText">The free server sleeps when idle, so the first photo can take about a minute.</span>
+      </div>
     </div>
-    <div class="wrap" id="wrap">
-      <img id="img" alt="Uploaded road photo">
-      <canvas id="canvas"></canvas>
+    <div class="bar">
+      <button class="btn" id="pick">Inspect your photo</button>
+      <span class="hint">or drop it on the road above · JPEG, PNG, WebP, up to 10 MB</span>
+      <input type="file" id="file" accept="image/*" hidden>
     </div>
-    <div class="status" id="status">
-      <div class="spinner"></div>
-      <div id="statusText">Inspecting…</div>
-      <div class="muted" id="statusHint">The free server sleeps when idle; the first request can take about a minute.</div>
+
+    <div class="dets">
+      <div class="dhead">
+        <h2 id="dtitle">Detections</h2>
+        <label class="range">Hide below <input type="range" id="conf" min="0.25" max="0.9" step="0.05" value="0.25"> <b id="confv">25%</b></label>
+      </div>
+      <ol id="list"></ol>
+      <p class="note">Numbers on the photo match this list; point at a row to find its box. The detector and the language model work separately, so the report can mention damage the boxes miss.</p>
     </div>
-    <input type="file" id="file" accept="image/*" hidden>
   </section>
 
-  <aside class="side">
-    <div class="card">
-      <h2>Detections</h2>
-      <div class="stat"><b id="count">–</b><span id="countNote">potholes</span></div>
-      <div style="margin-top:14px">
-        <label class="range"><span>Minimum confidence</span><span id="confVal">0.25</span></label>
-        <input type="range" id="conf" min="0.25" max="0.9" step="0.05" value="0.25">
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Damage report</h2>
-      <div id="reportEmpty" class="muted">Upload a photo to get a report.</div>
-      <div id="report" class="hidden">
-        <div class="sev">
-          <div class="badge" id="badge">–</div>
-          <div class="lbl" id="sevLabel">–<small>severity, 1–5</small></div>
-        </div>
-        <p id="summary"></p>
-        <div class="chips" id="chips"></div>
-        <p class="action" id="action"></p>
-        <p class="muted" style="margin-top:10px" id="model"></p>
-      </div>
-    </div>
-
-    <div class="card">
-      <button id="again" class="ghost">Try another photo</button>
-      <p class="muted" style="margin-top:10px">Boxes come from the detector; the report is the language model's own reading of the photo, so the two can disagree.</p>
-    </div>
-  </aside>
+  <aside class="ticket" id="ticket"></aside>
 </main>
 
 <script>
+{
 const $ = (id) => document.getElementById(id);
-const SEVERITY = {
-  1: ["Cosmetic", "#3fb950"], 2: ["Minor", "#8fd14f"], 3: ["Repair within weeks", "#d29922"],
-  4: ["Repair soon", "#f0883e"], 5: ["Immediate hazard", "#f85149"],
+const SEV = {
+  1: ["Cosmetic", "#2f9e5b"], 2: ["Minor wear", "#7fae2e"], 3: ["Repair within weeks", "#e0a100"],
+  4: ["Repair soon", "#ff6a13"], 5: ["Immediate hazard", "#e0262f"],
 };
-let result = null;
+// Sayfa boş açılmasın: örnek fotoğrafın canlı API'den alınmış gerçek sonucu (2026-12-15).
+const EXAMPLE = {
+  count: 2,
+  detections: [
+    { box: [324, 170, 427, 401], confidence: 0.536, class: "pothole" },
+    { box: [338, 477, 454, 640], confidence: 0.532, class: "pothole" },
+  ],
+  report: {
+    summary: "Severe cracking and multiple potholes along the wheel path indicating pavement failure.",
+    severity: 4,
+    damage_types: ["longitudinal cracking", "alligator cracking", "pothole"],
+    recommended_action: "Mill and resurface the affected lane to address extensive cracking and potholes.",
+    model: "gemini-3.5-flash-lite",
+  },
+  report_error: null,
+};
+let res = EXAMPLE, hot = -1, isExample = true;
 
-function pick() { $("file").click(); }
-$("drop").addEventListener("click", pick);
-$("again").addEventListener("click", pick);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const minConf = () => +$("conf").value;
+
+function ticket() {
+  const r = res.report, no = String(Date.now()).slice(-6);
+  if (!r) {
+    $("ticket").innerHTML = `<div class="thead"><h2>Work order</h2><span class="mono">—</span></div>
+      <p class="none">${res.count === 0
+        ? "No potholes found, so no work order was written."
+        : "The report could not be written (" + esc(res.report_error) + "). The detections on the left are still valid."}</p>`;
+    return;
+  }
+  const [name, col] = SEV[r.severity] || ["Unknown", "#888"];
+  $("ticket").style.setProperty("--sevc", col);
+  $("ticket").innerHTML = `
+    <div class="thead"><h2>Work order</h2><span class="mono">${isExample ? "EXAMPLE" : "WO-" + no}</span></div>
+    <div class="sev">
+      <div class="big">${r.severity}</div>
+      <div><div class="sevname">${esc(name)}</div><div class="hint">severity ${r.severity} of 5</div>
+        <div class="scale">${[1,2,3,4,5].map((i) => `<i class="${i <= r.severity ? "on" : ""}"></i>`).join("")}</div></div>
+    </div>
+    <div class="sect"><h3>What the model sees</h3><p class="summary">${esc(r.summary)}</p></div>
+    <div class="sect"><h3>Damage</h3><div class="types">${r.damage_types.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div>
+    <div class="sect"><h3>For the crew</h3><p class="action">${esc(r.recommended_action)}</p></div>
+    <div class="foot mono">Written by ${esc(r.model)}</div>`;
+}
+
+function list() {
+  const m = minConf(), shown = res.detections.filter((d) => d.confidence >= m).length;
+  $("dtitle").innerHTML = `<em>${shown}</em> pothole${shown === 1 ? "" : "s"}` + (shown < res.count ? ` <span class="hint">of ${res.count}</span>` : "");
+  $("list").innerHTML = res.detections.map((d, i) => `
+    <li data-i="${i}" class="${d.confidence < m ? "off" : ""}">
+      <span class="n">${i + 1}</span>
+      <span class="track"><i style="width:${Math.round(d.confidence * 100)}%"></i></span>
+      <span class="pct">${Math.round(d.confidence * 100)}%</span>
+    </li>`).join("") || `<li><span></span><span class="hint">Nothing above the detector's threshold.</span><span></span></li>`;
+}
+
+function draw() {
+  const img = $("img"), cv = $("cv"), ctx = cv.getContext("2d");
+  if (!img.naturalWidth) return;
+  const w = img.clientWidth, h = img.clientHeight, dpr = devicePixelRatio || 1;
+  cv.width = w * dpr; cv.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  // Kutular yüklenen resmin piksel koordinatında; ekrandaki boyuta ölçekle.
+  const sx = w / img.naturalWidth, sy = h / img.naturalHeight, m = minConf();
+  res.detections.forEach((d, i) => {
+    if (d.confidence < m) return;
+    const [x1, y1, x2, y2] = d.box, x = x1 * sx, y = y1 * sy, bw = (x2 - x1) * sx, bh = (y2 - y1) * sy;
+    const on = hot === i, dim = hot >= 0 && !on;
+    ctx.globalAlpha = dim ? 0.35 : 1;
+    ctx.lineWidth = on ? 4 : 2.5;
+    ctx.strokeStyle = "#ff6a13";
+    ctx.strokeRect(x, y, bw, bh);
+    // Numara rozeti, listedeki satırla aynı
+    const r = 11, cx = Math.max(r, x), cy = Math.max(r, y);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = "#ff6a13"; ctx.fill();
+    ctx.fillStyle = "#1a1206"; ctx.font = "800 12px Overpass, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), cx, cy + 1);
+  });
+  ctx.globalAlpha = 1;
+}
+
+function render() { ticket(); list(); draw(); }
+
+$("list").addEventListener("mouseover", (e) => { const li = e.target.closest("li[data-i]"); hot = li ? +li.dataset.i : -1; draw(); });
+$("list").addEventListener("mouseleave", () => { hot = -1; draw(); });
+$("conf").addEventListener("input", () => { $("confv").textContent = Math.round(minConf() * 100) + "%"; list(); draw(); });
+$("img").addEventListener("load", draw);
+new ResizeObserver(draw).observe($("img"));
+
+$("pick").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", (e) => e.target.files[0] && inspect(e.target.files[0]));
-
-["dragenter", "dragover"].forEach((t) => $("stage").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.add("over"); }));
-["dragleave", "drop"].forEach((t) => $("stage").addEventListener(t, (e) => { e.preventDefault(); $("drop").classList.remove("over"); }));
-$("stage").addEventListener("drop", (e) => e.dataTransfer.files[0] && inspect(e.dataTransfer.files[0]));
-
-$("conf").addEventListener("input", () => { $("confVal").textContent = (+$("conf").value).toFixed(2); draw(); });
-window.addEventListener("resize", draw);
+const stage = $("stage");
+["dragenter", "dragover"].forEach((t) => stage.addEventListener(t, (e) => { e.preventDefault(); stage.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => stage.addEventListener(t, (e) => { e.preventDefault(); stage.classList.remove("over"); }));
+stage.addEventListener("drop", (e) => e.dataTransfer.files[0] && inspect(e.dataTransfer.files[0]));
 
 async function inspect(file) {
-  result = null;
+  isExample = false; hot = -1;
+  $("tag").textContent = file.name;
   $("img").src = URL.createObjectURL(file);
-  $("drop").classList.add("hidden");
-  $("wrap").style.display = "block";
-  $("status").classList.add("on");
-  $("statusText").className = "";
-  $("statusText").textContent = "Inspecting…";
-  $("statusHint").classList.remove("hidden");
-  const started = Date.now();
-  const tick = setInterval(() => { $("statusText").textContent = `Inspecting… ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
-  clearCanvas();
-
+  res = { count: 0, detections: [], report: null, report_error: null };
+  $("cv").getContext("2d").clearRect(0, 0, $("cv").width, $("cv").height);
+  const busy = $("busy"); busy.classList.add("on"); busy.classList.remove("err");
+  $("busyText").textContent = "The free server sleeps when idle, so the first photo can take about a minute.";
+  const t0 = Date.now();
+  const tick = setInterval(() => { $("busyTitle").textContent = `Inspecting · ${Math.round((Date.now() - t0) / 1000)} s`; }, 500);
   try {
-    const body = new FormData();
-    body.append("file", file);
+    const body = new FormData(); body.append("file", file);
     const r = await fetch("/inspect", { method: "POST", body });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.detail || `Server returned ${r.status}`);
-    result = data;
-    $("status").classList.remove("on");
+    res = data;
+    busy.classList.remove("on");
     render();
   } catch (err) {
-    $("statusText").textContent = err.message;
-    $("statusText").className = "err";
-    $("statusHint").classList.add("hidden");
+    busy.classList.add("err");
+    $("busyTitle").textContent = "Could not inspect this photo";
+    $("busyText").textContent = err.message + ". Try another photo.";
   } finally {
     clearInterval(tick);
   }
 }
 
-function render() {
-  const rep = result.report;
-  $("reportEmpty").classList.toggle("hidden", !!rep);
-  $("report").classList.toggle("hidden", !rep);
-  if (!rep) {
-    $("reportEmpty").textContent = result.count === 0
-      ? "No potholes detected, so no report was requested."
-      : `Report unavailable (${result.report_error}). Detections are still shown.`;
-  } else {
-    const [label, color] = SEVERITY[rep.severity] || ["Unknown", "#8b95a3"];
-    $("badge").textContent = rep.severity;
-    $("badge").style.background = color;
-    $("sevLabel").innerHTML = `${label}<small>severity ${rep.severity} of 5</small>`;
-    $("summary").textContent = rep.summary;
-    $("chips").replaceChildren(...rep.damage_types.map((t) => Object.assign(document.createElement("span"), { className: "chip", textContent: t })));
-    $("action").textContent = rep.recommended_action;
-    $("model").textContent = `Report by ${rep.model}`;
-  }
-  if ($("img").complete) draw(); else $("img").onload = draw;
-}
-
-function clearCanvas() {
-  const c = $("canvas");
-  c.getContext("2d").clearRect(0, 0, c.width, c.height);
-  $("count").textContent = "–";
-  $("countNote").textContent = "potholes";
-}
-
-function draw() {
-  if (!result) return;
-  const img = $("img"), c = $("canvas"), ctx = c.getContext("2d");
-  const dpr = window.devicePixelRatio || 1;
-  c.width = img.clientWidth * dpr;
-  c.height = img.clientHeight * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, img.clientWidth, img.clientHeight);
-
-  // Kutular yüklenen resmin piksel koordinatında; ekrandaki boyuta ölçekle.
-  const sx = img.clientWidth / img.naturalWidth, sy = img.clientHeight / img.naturalHeight;
-  const min = +$("conf").value;
-  const shown = result.detections.filter((d) => d.confidence >= min);
-
-  ctx.font = "600 12px system-ui, sans-serif";
-  for (const d of shown) {
-    const [x1, y1, x2, y2] = d.box;
-    const x = x1 * sx, y = y1 * sy, w = (x2 - x1) * sx, h = (y2 - y1) * sy;
-    const strong = d.confidence >= 0.5;
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = strong ? "#f5b301" : "rgba(245,179,1,.6)";
-    ctx.setLineDash(strong ? [] : [6, 4]);
-    ctx.strokeRect(x, y, w, h);
-    ctx.setLineDash([]);
-    const tag = `${Math.round(d.confidence * 100)}%`;
-    const tw = ctx.measureText(tag).width + 10;
-    const ty = y > 18 ? y - 18 : y;
-    ctx.fillStyle = strong ? "#f5b301" : "rgba(245,179,1,.75)";
-    ctx.fillRect(x - 1.25, ty, tw, 18);
-    ctx.fillStyle = "#111";
-    ctx.fillText(tag, x + 4, ty + 13);
-  }
-  $("count").textContent = shown.length;
-  $("countNote").textContent = shown.length === result.count
-    ? (shown.length === 1 ? "pothole" : "potholes")
-    : `of ${result.count} shown`;
+render();
 }
 </script>
 </body>

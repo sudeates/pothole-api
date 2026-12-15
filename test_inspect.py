@@ -141,6 +141,8 @@ def test_arayuz_sayfasi_servis_edilir():
     r = client.get("/")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     assert 'fetch("/inspect"' in r.text
+    img = client.get("/example.jpg")
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
 
 
 def test_503te_bir_kez_yeniden_dener(monkeypatch, small_img):

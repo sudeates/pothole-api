@@ -52,6 +52,12 @@ def index():
     return FileResponse(INDEX_HTML, media_type="text/html")
 
 
+@app.get("/example.jpg", include_in_schema=False)
+def example_photo():
+    # Sayfa boş açılmasın diye gösterilen örnek fotoğraf; sonucu sayfaya gömülü.
+    return FileResponse(os.path.join(os.path.dirname(INDEX_HTML), "example.jpg"), media_type="image/jpeg")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
