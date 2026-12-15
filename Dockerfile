@@ -28,7 +28,7 @@ RUN pip install -r requirements.txt \
 COPY fetch_model.py .
 RUN python fetch_model.py models/best.pt
 
-COPY main.py .
+COPY main.py describer.py ./
 
 RUN useradd --create-home --uid 1000 app
 USER app

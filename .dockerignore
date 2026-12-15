@@ -3,7 +3,7 @@ __pycache__/
 .pytest_cache/
 .git/
 .claude/
-test_main.py
+test_*.py
 requirements-dev.txt
 .env
 .env.*
