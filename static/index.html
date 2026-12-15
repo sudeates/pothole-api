@@ -126,7 +126,7 @@ li .pct{font-family:"Overpass Mono",monospace;font-size:14px;text-align:right}
         <img id="img" src="/example.jpg" alt="Road photo with detected potholes">
         <canvas id="cv"></canvas>
       </div>
-      <span class="tag" id="tag">Example photo</span>
+      <a class="tag" id="tag" href="https://data.mendeley.com/datasets/s5hx9n2jc3/2" target="_blank" rel="noopener" style="text-decoration:none">Example photo · MWPD dataset, CC BY 4.0</a>
       <div class="busy" id="busy">
         <div class="cone"></div>
         <b id="busyTitle">Inspecting</b>
@@ -258,7 +258,7 @@ stage.addEventListener("drop", (e) => e.dataTransfer.files[0] && inspect(e.dataT
 
 async function inspect(file) {
   isExample = false; hot = -1;
-  $("tag").textContent = file.name;
+  $("tag").textContent = file.name; $("tag").removeAttribute("href");
   $("img").src = URL.createObjectURL(file);
   res = { count: 0, detections: [], report: null, report_error: null };
   $("cv").getContext("2d").clearRect(0, 0, $("cv").width, $("cv").height);

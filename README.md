@@ -1,12 +1,28 @@
 # Pothole API
 
-A FastAPI service that detects potholes in road images with a YOLOv8n model and runs in a
-CPU-only Docker container.
+**Live demo: https://pothole-api-8tsu.onrender.com/** (free tier: the first request after idle
+takes about a minute while the server wakes up)
 
-You upload a photo and get back the bounding boxes in the coordinates of the original image.
-The model was trained and evaluated in a separate repo,
+Upload a road photo. A YOLOv8n detector marks the potholes, then a vision-language model
+(Gemini) reads the same photo and writes a work order: what it sees, a severity from 1 to 5,
+the damage types and one action for the maintenance crew.
+
+![Pothole inspection page](docs/screenshot.png)
+
+The detector was trained and evaluated in a separate repo,
 [pothole-detection](https://github.com/sudeates/pothole-detection) (val mAP50 0.716, test
-0.715). This repo is about serving that model safely.
+0.715). This repo is about serving it: bounded memory, safe input handling, a report that
+degrades instead of failing, CI, and a deploy that fits in 512 MB.
+
+## How it works
+
+```
+photo -> validate + decode small -> YOLOv8n (CPU) -> boxes
+                                          |
+                     boxes found? -> Gemini (image + boxes, fixed JSON schema) -> report
+                                          |
+                     Gemini fails? -> boxes still returned, report_error says why
+```
 
 ## API
 
@@ -37,7 +53,35 @@ curl -F "file=@road.jpg" http://localhost:8000/detect
 - `box` is `[x1, y1, x2, y2]` in pixels of the image as the user sees it (after EXIF rotation).
 - The confidence threshold is 0.25.
 
-Interactive docs are at `http://localhost:8000/docs`.
+### `POST /inspect`
+
+Same upload, plus the damage report.
+
+```json
+{
+  "count": 2,
+  "detections": [ ... same as /detect ... ],
+  "report": {
+    "summary": "Severe cracking and multiple potholes along the wheel path indicating pavement failure.",
+    "severity": 4,
+    "damage_types": ["longitudinal cracking", "alligator cracking", "pothole"],
+    "recommended_action": "Mill and resurface the affected lane to address extensive cracking and potholes.",
+    "model": "gemini-3.5-flash-lite"
+  },
+  "report_error": null
+}
+```
+
+- The language model gets the downscaled image the detector saw and the boxes in that image's
+  coordinates, and must answer in a fixed JSON schema, so there is no free-text parsing.
+  Severity is clamped to 1–5.
+- If no pothole is found, the language model is not called (saves the free quota) and
+  `report` is `null`.
+- If Gemini fails (quota, timeout, bad answer), the request still returns 200 with the boxes
+  and `report_error` set. A 500/503 from Gemini is retried once; a 429 (quota) is not.
+- The API key never appears in error messages (tested).
+
+Interactive docs are at `/docs`, and `/` serves the inspection page.
 
 | Status | When |
 |---|---|
@@ -77,6 +121,22 @@ Image details:
 - `YOLO_AUTOINSTALL=False`: Ultralytics may not `pip install` packages at runtime. Every
   dependency is pinned in `requirements.txt`.
 
+## Deploy (Render, free tier)
+
+`render.yaml` is a Render Blueprint, so the whole service is defined in the repo:
+
+- Docker runtime, free plan (512 MB RAM), health check on `/health`.
+- `autoDeployTrigger: checksPass`: a commit goes live only after GitHub Actions passes.
+- `GEMINI_API_KEY` is entered in the Render dashboard, never committed.
+- `DECODE_SLOTS=1`: one image decoded at a time to stay inside 512 MB. Four concurrent 4000x3000
+  PNG uploads on the live service all returned 200 without a restart.
+- `OMP_NUM_THREADS=1`: the free tier gives a small share of a CPU. With PyTorch's default
+  threads, a warm `/detect` took about 40 s; single-threaded it dropped to about 20 s
+  (measured on the live service, 2026-12-15). Locally the same inference takes ~50 ms, so the
+  rest is the free CPU share.
+
+Why Render: Hugging Face Docker Spaces now need a paid plan, and Cloud Run needs billing.
+
 ## Run locally
 
 ```bash
@@ -86,6 +146,7 @@ pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorc
 pip install -r requirements-dev.txt
 
 python fetch_model.py          # downloads models/best.pt and verifies it
+echo GEMINI_API_KEY=... > .env  # optional, free key from aistudio.google.com; only /inspect needs it
 uvicorn main:app --reload
 ```
 
@@ -108,7 +169,7 @@ These four changes bound it:
 
 1. JPEGs are decoded directly at 1/2, 1/4 or 1/8 scale (`Image.draft`), and every image is
    shrunk to a 1280 px long side before rotation and color conversion.
-2. A semaphore allows at most 2 images to be decoded at the same time. PNG and WebP cannot be
+2. A semaphore allows at most 2 images (`DECODE_SLOTS`) to be decoded at the same time. PNG and WebP cannot be
    decoded small, and a 59 MP PNG holds about 180 MB in memory.
 3. The pixel count is checked from the header before any pixels are loaded (60 MP limit), and
    the upload is read with a 10 MB cap.
@@ -124,37 +185,60 @@ directly on the original.
 stays responsive during inference. The YOLO object is not thread-safe, so inference goes
 through a lock.
 
-## Tests
+## Tests and CI
 
 ```bash
 pytest -q
 ```
 
-16 tests cover the happy path, API output vs. the model called directly, non-image, empty,
-truncated and oversized inputs, decompression bombs, EXIF rotation (including non-square
-portrait phone photos), and box scaling for large JPEGs and PNGs.
+29 tests. `test_main.py` covers the happy path, API output vs. the model called directly,
+non-image, empty, truncated and oversized inputs, decompression bombs, EXIF rotation (including
+non-square portrait phone photos), and box scaling for large JPEGs and PNGs. `test_inspect.py`
+covers the report path with Gemini mocked: boxes sent to the language model stay inside the
+image it receives, no call when nothing is detected, fallback when Gemini fails, retry on 503
+but not on 429, severity clamping, unparseable answers, and the API key never leaking into an
+error.
+
+GitHub Actions (`.github/workflows/test.yml`) installs the same CPU stack as the image, fetches
+the model, runs the tests and runs `pip-audit`. On its first run the audit found 42 known
+vulnerabilities in Pillow 12.3.0, which decodes every upload here; upgrading to 13.0.0 cleared
+them.
 
 Run `bash bench/bellek_testi.sh` (Git Bash or Linux, needs the built `pothole-api` image)
 after changing image decoding in `main.py` or `MALLOC_ARENA_MAX`. Unit tests do not measure
 memory.
 
-**Known limitation:** the tests read their sample image from an absolute Windows path in the
-training repo (`SAMPLE` in `test_main.py`). Change it to run the tests on another machine.
-
 ## Roadmap
 
 - [x] Ship the model weights outside git (GitHub Release + SHA256 pin) so a clean clone builds
-- [ ] Deploy to Google Cloud Run (`--memory 2Gi`, limited concurrency, auth and rate limiting)
-- [ ] CI with GitHub Actions: tests, `pip-audit`, image build
-- [ ] Damage description for each detected pothole with a vision-language model
+- [x] Damage report with a vision-language model, degrading to plain detections on failure
+- [x] CI with GitHub Actions: tests and `pip-audit`
+- [x] Deploy on Render free tier from a Blueprint, gated on CI
+- [ ] Evaluate on photos from outside the training set (e.g. roadside vegetation is sometimes
+      boxed at low confidence) and compare model severity with human ratings
+- [ ] ONNX export for faster CPU inference and a smaller image
+- [ ] Auth and rate limiting before any real traffic
 
 ## Project structure
 
 ```
-main.py               FastAPI app: /health, /detect
+main.py               FastAPI app: /, /health, /detect, /inspect
+describer.py          Gemini call: prompt, JSON schema, retry, errors
+static/index.html     inspection page (no build step, no framework)
 fetch_model.py        downloads and verifies the model weights
-test_main.py          pytest suite
+test_main.py          detection tests
+test_inspect.py       report and page tests (Gemini mocked)
+testdata/sample.jpg   test image
+render.yaml           Render Blueprint
+.github/workflows/    CI: tests + pip-audit
 Dockerfile            CPU inference image
 bench/bellek_testi.sh memory ceiling benchmark
 .claude/agents/       review agents used during development
 ```
+
+## Credits
+
+The sample image (`testdata/sample.jpg`, `static/example.jpg`) and the training data come from
+[Multi-Weather Pothole Detection (MWPD)](https://data.mendeley.com/datasets/s5hx9n2jc3/2) by
+Shahnaj Parvin, Foysal Munsy and Kamruddin Nur, DOI 10.17632/s5hx9n2jc3.2, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
