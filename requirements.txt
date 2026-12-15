@@ -3,7 +3,7 @@
 fastapi==0.142.0
 uvicorn==0.54.0
 python-multipart==0.0.32
-pillow==12.3.0
+pillow==13.0.0
 ultralytics==8.4.153
 # Ultralytics Image.open'ı yamalayıp açılamayan dosyada bunu import ediyor; yoksa 400 yerine 500 döner.
 pi-heif==1.4.0
