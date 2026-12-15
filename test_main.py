@@ -1,4 +1,5 @@
 import io
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +9,7 @@ import main
 
 client = TestClient(main.app, raise_server_exceptions=False)
 
-SAMPLE = r"C:\Staj projeleri\pothole_detection\data\MWPD_reviewed_v1\valid\images\107_jpg.rf.107aa4b2cfce35c41916fe427e216b52.jpg"
+SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "sample.jpg")
 RAW = open(SAMPLE, "rb").read()
 
 

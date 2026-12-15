@@ -1,0 +1,38 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # Docker imajıyla aynı kurulum: CPU torch, sonra opencv'nin ekransız sürümü.
+      - name: Install dependencies
+        run: |
+          pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+          pip uninstall -y opencv-python
+          pip install opencv-python-headless==5.0.0.93
+          pip install pip-audit
+
+      - name: Fetch model (SHA256 checked)
+        run: python fetch_model.py models/best.pt
+
+      # Gemini her zaman sahte: CI ücretsiz kotayı harcamaz, anahtar gerekmez.
+      - name: Run tests
+        env:
+          YOLO_AUTOINSTALL: "False"
+        run: pytest -q
+
+      - name: Audit dependencies for known vulnerabilities
+        run: pip-audit -r requirements.txt

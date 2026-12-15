@@ -1,0 +1,16 @@
+# Render Blueprint: servisin bütün ayarı burada, panelde elle ayar yok.
+# Render bunu Dashboard > New > Blueprint ile repodan okur.
+services:
+  - type: web
+    name: pothole-api
+    runtime: docker
+    plan: free            # 512 MB RAM; 15 dk istek yoksa uyur, ilk istek ~1 dk sürebilir
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    # Yalnız GitHub Actions testleri geçen commit'ler yayına çıkar.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false       # değeri Render panelinde girilir, repoya yazılmaz
+      - key: DECODE_SLOTS
+        value: "1"        # 512 MB'ta aynı anda tek resim açılır (bellek ölçümü: README)

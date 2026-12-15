@@ -20,7 +20,8 @@ MAX_PIXELS = 60_000_000  # 60 MP; telefon fotoğrafları rahat sığar
 MAX_SIDE = 2 * 640
 # Aynı anda en fazla bu kadar resim açılır. JPEG küçük açılıyor ama PNG/WebP tam boyutta açılmak
 # zorunda; 59 MP bir PNG ~180 MB tutar, bu sınır olmadan eşzamanlı istekler konteyneri öldürür.
-decode_slots = threading.BoundedSemaphore(2)
+# Küçük sunucuda (Render ücretsiz, 512 MB) DECODE_SLOTS=1 verilir.
+decode_slots = threading.BoundedSemaphore(int(os.environ.get("DECODE_SLOTS", "2")))
 EXIF_ORIENTATION = 0x0112
 # Docker'da env'den gelir; yerelde ayarlanmamışsa `python fetch_model.py`'nin indirdiği dosya.
 MODEL_PATH = os.environ.get(

@@ -11,3 +11,6 @@ requirements-dev.txt
 *.key
 *.md
 models/
+testdata/
+.github/
+render.yaml
