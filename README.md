@@ -153,6 +153,69 @@ uvicorn main:app --reload
 torch is not in `requirements.txt` on purpose. Docker installs the CPU wheel, while a local
 machine with a GPU can install the CUDA build instead.
 
+## Evaluation on unseen roads
+
+The original model was trained on MWPD (close-up pothole photos). To see how it does on real
+dashcam footage, it was measured on [RDD2022](https://github.com/sekilab/RoadDamageDetector)
+(CC BY-SA 4.0), where the pothole class is `D40`. A prediction counts when it overlaps a
+labelled pothole by IoU >= 0.5; images without `D40` count false alarms. All numbers below use
+the API's default confidence of 0.25. Scripts are in `eval/`; data and weights stay out of git.
+
+Three models were compared:
+
+- **Original:** the deployed model, trained on MWPD only.
+- **India only:** the original fine-tuned for 30 epochs on RDD2022 India (70% train, 10% val).
+- **Mixed:** the original fine-tuned for 30 epochs on MWPD + RDD2022 India together.
+
+**RDD2022 India test split** (1,541 dashcam images never used in training, 642 potholes):
+
+| | Original | India only | Mixed |
+|---|---|---|---|
+| Precision | 0.047 | 0.565 | 0.573 |
+| Recall | 0.047 | 0.231 | 0.249 |
+| Pothole-free images with a false alarm | 410 / 1,241 | 11 / 1,241 | 34 / 1,241 |
+
+**MWPD validation** (249 close-up images, 545 potholes):
+
+| | Original | India only | Mixed |
+|---|---|---|---|
+| Precision | 0.725 | 0.306 | 0.796 |
+| Recall | 0.659 | 0.114 | 0.626 |
+| mAP50 | 0.716 | 0.097 | 0.712 |
+
+Fine-tuning on India alone made the model forget the close-up potholes it used to find
+(catastrophic forgetting). Training on both datasets together kept MWPD performance and gained
+the India improvement. This set was also used to pick the best epoch, so these numbers are
+slightly optimistic.
+
+**RDD2022 Japan** (no model saw any Japanese image; 1,390 images with 2,243 potholes plus
+1,500 pothole-free images):
+
+| | Original | India only | Mixed |
+|---|---|---|---|
+| Precision | 0.177 | 0.330 | 0.270 |
+| Recall | 0.244 | 0.047 | 0.175 |
+| F1 | 0.205 | 0.083 | 0.212 |
+| Pothole-free images with a false alarm | 694 / 1,500 | 75 / 1,500 | 304 / 1,500 |
+
+None of the models generalize to a third country. A visual check (`eval/results/japan_pos.jpg`,
+`japan_neg.jpg`; green = label, red = model) shows the labels are correct: the Japanese potholes
+are small, far away and shallow, and the mixed model draws no box on any of the 12 sampled
+pothole images. The one false alarm in the pothole-free sample is a drain grate. Next steps are
+training at 1024 px (small objects) with Japan added, and holding out another country (US) as
+the test.
+
+Reproduce (needs `ultralytics`; data under `eval/data/`, see the docstrings):
+
+```bash
+python eval/prepare_finetune.py                     # India -> 70/10/20 split, YOLO labels
+python eval/evaluate.py --split test --tag baseline # India test split
+python eval/evaluate.py --country Japan --pos 1390 --neg 1500 --model <weights>
+yolo detect train model=models/best.pt data=eval/data/combined.yaml epochs=30 imgsz=640 batch=8
+```
+
+`combined.yaml` lists the MWPD and India `train`/`val` image folders together.
+
 ## Design notes
 
 **Memory is bounded per request.** Measured with `bench/bellek_testi.sh` (cgroup
@@ -214,8 +277,9 @@ memory.
 - [x] Damage report with a vision-language model, degrading to plain detections on failure
 - [x] CI with GitHub Actions: tests and `pip-audit`
 - [x] Deploy on Render free tier from a Blueprint, gated on CI
-- [ ] Evaluate on photos from outside the training set (e.g. roadside vegetation is sometimes
-      boxed at low confidence) and compare model severity with human ratings
+- [x] Evaluate on photos from outside the training set (RDD2022 India and Japan, see above)
+- [ ] Generalize to new countries: train at 1024 px with more countries, test on a held-out one
+- [ ] Compare model severity with human ratings
 - [ ] ONNX export for faster CPU inference and a smaller image
 - [ ] Auth and rate limiting before any real traffic
 
@@ -233,6 +297,7 @@ render.yaml           Render Blueprint
 .github/workflows/    CI: tests + pip-audit
 Dockerfile            CPU inference image
 bench/bellek_testi.sh memory ceiling benchmark
+eval/                 RDD2022 evaluation and fine-tune data preparation
 .claude/agents/       review agents used during development
 ```
 

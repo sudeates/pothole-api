@@ -6,3 +6,6 @@ __pycache__/
 .env.*
 *.pem
 *.key
+eval/data/
+runs/
+eval/results/*.json
