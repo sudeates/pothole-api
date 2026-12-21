@@ -8,8 +8,8 @@ import os
 import sys
 import urllib.request
 
-MODEL_URL = "https://github.com/sudeates/pothole-detection/releases/download/model-v1.0/pothole-yolov8n-v1.pt"
-MODEL_SHA256 = "98b519a5a8b452917092e7b26b6697b6dd49cf54f59d8f12ce9a0f2cb8be84bf"
+MODEL_URL = "https://github.com/sudeates/pothole-detection/releases/download/model-v1.1/pothole-yolov8n-v1.1.pt"
+MODEL_SHA256 = "c5d55ca872f77b1111f6535792bc598abcdeb90eea98c1b737cca671474f54ce"
 
 
 def sha256(data):

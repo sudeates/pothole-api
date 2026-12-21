@@ -94,7 +94,7 @@ Errors come back as `{"detail": "File is not an image"}`.
 ## Run with Docker
 
 The model weights are not in this repo. They are published as a
-[GitHub Release](https://github.com/sudeates/pothole-detection/releases/tag/model-v1.0) of the
+[GitHub Release](https://github.com/sudeates/pothole-detection/releases/tag/model-v1.1) of the
 training repo, and `fetch_model.py` downloads them during the build and checks the SHA256
 pinned in the script. If the file does not match, the build fails. To ship a new model, publish
 a new release and change `MODEL_URL` and `MODEL_SHA256`.
